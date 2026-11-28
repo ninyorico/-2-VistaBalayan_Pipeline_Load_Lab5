@@ -46,6 +46,9 @@ class AcceptanceTests(unittest.TestCase):
             result = run(root / "missing.sqlite", root / "raw", root / "out", root / "logs", "TRN_VALID", "EXT_FIXTURE_001", self.handover(root))
             self.assertEqual(result["acceptance_decision"], "APPROVED FOR LOAD")
             self.assertEqual(result["quarantine_count"], 0)
+            manifest = __import__("json").loads((root / "out" / "handover.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["status"], "APPROVED")
+            self.assertEqual(manifest["record_counts"]["establishments"], 1)
 
     def test_invalid_fixture_returns_manual_review_with_quarantine(self):
         with tempfile.TemporaryDirectory() as directory:
