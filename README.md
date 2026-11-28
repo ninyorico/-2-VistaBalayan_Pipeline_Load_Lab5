@@ -90,9 +90,39 @@ The planned activities include:
 
 The specific loading procedures and validation rules will be documented as implementation progresses.
 
+### Best-performing-month summary
+
+The final Load transaction also persists a `performance_summary` table in SQLite. It records the global best month by visitor total and by weighted occupancy. Query the durable result with:
+
+```sql
+SELECT metric_name, report_year, report_month, metric_value
+FROM performance_summary
+ORDER BY metric_name;
+```
+
+The summary is committed together with the source tables, so a successful source load cannot exist without its corresponding analytical summary.
+
 **Status:** ⚪ Not Yet Started
 
 **Documentation:** To be documented during implementation.
+
+---
+
+## Stage 3 Lab 5 loader
+
+The private Lab 5 repository includes a dependency-free SQLite implementation of the Stage 3 batch contract. It consumes only approved transformed CSVs and a handover JSON file:
+
+```powershell
+py main.py load `
+  --input-dir pipeline/transformed `
+  --handover pipeline/transformed/handover.json `
+  --target pipeline/loaded/vistabalayan_reporting.sqlite `
+  --log-dir documentation/load/logs
+```
+
+The loader validates approval, file completeness, record counts, keys, and relationships before opening one transaction. It loads parent tables before child tables, upserts by the transformed primary key, rolls back on failure, writes load metadata, and rejects a previously successful batch ID. Use `pipeline/transformed/handover.example.json` as the metadata shape; do not copy it as a production handover without replacing its values.
+
+The loader is intentionally SQLite-based for lab/CI reproducibility. A PostgreSQL adapter may reuse the same handover, audit, acceptance, and reconciliation contract.
 
 ---
 
