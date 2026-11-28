@@ -170,6 +170,7 @@ def profile(rows: list[dict[str, Any]], dataset: str) -> dict[str, Any]:
     blank_required = {field: 0 for field in REQUIRED[dataset]}
     invalid_dates = 0
     invalid_numeric = {field: 0 for field in sorted(NUMERIC_FIELDS)}
+    issue_samples: dict[str, list[str]] = {}
     whitespace_values = 0
     whitespace_by_field: dict[str, int] = {}
     for row in normalized:
@@ -188,8 +189,14 @@ def profile(rows: list[dict[str, Any]], dataset: str) -> dict[str, Any]:
             if field in NUMERIC_FIELDS and str(raw_value or "").strip():
                 if parse_nonnegative_int(raw_value) is None:
                     invalid_numeric[field] += 1
+                    issue_samples.setdefault(f"invalid_numeric:{field}", [])
+                    if len(issue_samples[f"invalid_numeric:{field}"]) < 3:
+                        issue_samples[f"invalid_numeric:{field}"].append(str(raw_value))
         if "report_date" in row and str(row.get("report_date") or "").strip() and parse_date(row.get("report_date")) is None:
             invalid_dates += 1
+            issue_samples.setdefault("invalid_date:report_date", [])
+            if len(issue_samples["invalid_date:report_date"]) < 3:
+                issue_samples["invalid_date:report_date"].append(str(row.get("report_date")))
     return {
         "records_read": len(rows),
         "columns": sorted({snake(k) for row in rows for k in row}),
@@ -199,6 +206,12 @@ def profile(rows: list[dict[str, Any]], dataset: str) -> dict[str, Any]:
         "invalid_numeric_counts": {k: v for k, v in invalid_numeric.items() if v},
         "whitespace_value_count": whitespace_values,
         "whitespace_value_counts": whitespace_by_field,
+        "issue_samples": issue_samples,
+        "affected_percent": {
+            "blank_required": {k: round(v / len(rows) * 100, 4) if rows else 0 for k, v in blank_required.items()},
+            "invalid_report_date": round(invalid_dates / len(rows) * 100, 4) if rows else 0,
+            "whitespace": round(whitespace_values / len(rows) * 100, 4) if rows else 0,
+        },
         "status_values": sorted({str(row.get("status", "")).strip() for row in normalized if str(row.get("status", "")).strip()}),
         "type_values": sorted({str(row.get("type", "")).strip() for row in normalized if str(row.get("type", "")).strip()}),
     }
@@ -283,10 +296,53 @@ def transform_rows(rows: list[dict[str, Any]], dataset: str, run_id: str, batch_
         if numeric_error_field:
             rejected.append(quarantine(run_id, batch_id, dataset, source, "C-06", f"invalid or negative numeric measure: {numeric_error_field}"))
             continue
+        if dataset == "visitor_reports" and all(field in row and str(row[field]).strip() for field in ("male_visitors", "female_visitors", "total_visitors")):
+            calculated = int(row["male_visitors"]) + int(row["female_visitors"])
+            row["calculated_total_visitors"] = calculated
+            if calculated != int(row["total_visitors"]):
+                rejected.append(quarantine(run_id, batch_id, dataset, source, "C-08", "total_visitors does not equal male_visitors + female_visitors"))
+                continue
+        if dataset == "accommodation_reports" and all(field in row and str(row[field]).strip() for field in ("total_rooms", "occupied_rooms")):
+            if int(row["occupied_rooms"]) > int(row["total_rooms"]):
+                rejected.append(quarantine(run_id, batch_id, dataset, source, "C-12", "occupied_rooms exceeds total_rooms"))
+                continue
+            total = int(row["total_rooms"])
+            row["occupancy_rate"] = round(int(row["occupied_rooms"]) / total * 100, 4) if total else None
+        if dataset == "room_occupancy_details" and all(field in row and str(row[field]).strip() for field in ("number_of_rooms", "occupied_rooms")):
+            if int(row["occupied_rooms"]) > int(row["number_of_rooms"]):
+                rejected.append(quarantine(run_id, batch_id, dataset, source, "C-16", "occupied_rooms exceeds number_of_rooms"))
+                continue
+            total = int(row["number_of_rooms"])
+            row["room_type_occupancy_rate"] = round(int(row["occupied_rooms"]) / total * 100, 4) if total else None
         if changed:
             modified += 1
         output.append(row)
     return output, rejected, {"records_output": len(output), "records_rejected": len(rejected), "records_modified": modified}
+
+
+def write_handover_manifest(output_dir: Path, result: dict[str, Any]) -> Path:
+    """Write a machine-readable, file-counted transformation handover."""
+    files = {}
+    for dataset, filename in OUTPUT_FILENAMES.items():
+        path = output_dir / filename
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        files[dataset] = {"path": str(path), "sha256": digest, "records": result["datasets"][dataset]["records_output"]}
+    manifest = {
+        "status": "APPROVED" if result["acceptance_decision"] == "APPROVED FOR LOAD" else result["acceptance_decision"],
+        "transformation_run_id": result["run_id"],
+        "parent_run_id": result["parent_run_id"],
+        "batch_id": result["batch_id"],
+        "batch_window": {"start": result["start_timestamp"], "end": result["end_timestamp"]},
+        "record_counts": {dataset: meta["records_output"] for dataset, meta in result["datasets"].items()},
+        "records_received": sum(meta["records_read"] for meta in result["datasets"].values()),
+        "records_rejected": result["quarantine_count"],
+        "files": files,
+        "rules_version": result["rules_version"],
+        "acceptance_decision": result["acceptance_decision"],
+    }
+    path = output_dir / "handover.json"
+    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return path
 
 
 def run(sqlite_path: Path, raw_dir: Path, output_dir: Path, log_dir: Path, run_id: str | None = None,
@@ -393,6 +449,8 @@ def run(sqlite_path: Path, raw_dir: Path, output_dir: Path, log_dir: Path, run_i
         "output_dir": str(output_dir),
         "rules_version": STANDARDIZATION_RULES_VERSION,
     }
+    manifest_path = write_handover_manifest(output_dir, result)
+    result["handover_manifest"] = str(manifest_path)
     log_dir.mkdir(parents=True, exist_ok=True)
     (log_dir / f"transformation_{run_id}.json").write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
     return result

@@ -19,6 +19,7 @@ from pipeline.extract import export_all_tables
 from pipeline.staging import run as build_sqlite
 from pipeline.validate import validate_sqlite
 from pipeline.transform import run as transform_stage
+from pipeline.load import load as load_stage
 
 
 def command_test_connection(args: argparse.Namespace) -> dict:
@@ -56,6 +57,10 @@ def command_transform(args: argparse.Namespace) -> dict:
         parent_run_id=args.parent_run_id,
         stage1_results=args.stage1_results,
     )
+
+
+def command_load(args: argparse.Namespace) -> dict:
+    return load_stage(args.input_dir, args.handover, args.target, args.log_dir, args.run_id)
 
 
 def command_all(args: argparse.Namespace) -> dict:
@@ -122,6 +127,14 @@ def build_parser() -> argparse.ArgumentParser:
     transform_parser.add_argument("--stage1-results", default=Path("documentation/transformation/stage1-handover.md"), type=Path)
     transform_parser.set_defaults(log_dir=Path("documentation/transformation/logs"), func=command_transform)
 
+    load_parser = subparsers.add_parser("load", help="Load an approved transformed handover")
+    load_parser.add_argument("--input-dir", default=Path("pipeline/transformed"), type=Path)
+    load_parser.add_argument("--handover", default=Path("pipeline/transformed/handover.json"), type=Path)
+    load_parser.add_argument("--target", default=Path("pipeline/loaded/vistabalayan_reporting.sqlite"), type=Path)
+    load_parser.add_argument("--log-dir", default=Path("documentation/load/logs"), type=Path)
+    load_parser.add_argument("--run-id")
+    load_parser.set_defaults(func=command_load)
+
     all_parser = subparsers.add_parser("all", help="Run test/extract/build/validate pipeline")
     all_parser.add_argument("--env", default=Path(".env"), type=Path)
     all_parser.add_argument("--batch-size", type=int)
@@ -137,7 +150,7 @@ def main() -> int:
     args = parser.parse_args()
     result = args.func(args)
     print(json.dumps(result, indent=2))
-    return 0 if result.get("overall_status", result.get("status")) == "PASS" else 1
+    return 0 if result.get("overall_status", result.get("status")) in {"PASS", "SUCCESS"} else 1
 
 
 if __name__ == "__main__":
