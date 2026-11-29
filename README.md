@@ -20,7 +20,7 @@ VistaBalayan Tourism System
           |
           v
    2. Data Transformation
-      (In Progress)
+      (Implemented)
           |
           v
    3. Data Loading
@@ -53,11 +53,22 @@ The extracted data undergoes initial validation to verify the source connection,
 
 **Documentation:** `documentation/data-extraction.md`
 
+The verified PostgreSQL source contract is versioned in:
+
+- `documentation/source_schema.csv`
+- `documentation/source_constraints.csv`
+
+Validate a read-only extracted handover with:
+
+```powershell
+py main.py validate-source-schema --raw-dir pipeline/raw
+```
+
 ---
 
 ### Stage 2 — Data Transformation
 
-The Data Transformation stage will process the extracted tourism data and prepare it for succeeding analytical operations.
+The Data Transformation stage processes the extracted tourism data and prepares it for succeeding analytical operations.
 
 Planned activities include:
 
@@ -68,7 +79,7 @@ Planned activities include:
 - Data aggregation
 - Validation of transformed records
 
-**Status:** 🟡 In Progress
+**Status:** ✅ Implemented
 
 **Documentation:** `documentation/data-transformation.md`
 
@@ -79,7 +90,7 @@ The Data Loading stage transfers validated and transformed tourism data into the
 
 This stage ensures that processed records are stored in an organized and consistent structure suitable for subsequent data retrieval, analysis, and reporting.
 
-The planned activities include:
+The implemented activities include:
 
 - Preparing the target tables and storage structure.
 - Loading transformed tourism records into the designated processed-data database.
@@ -88,7 +99,7 @@ The planned activities include:
 - Recording loading results, including record counts and processing status.
 - Handling loading errors and preventing unintended duplicate records where applicable.
 
-The specific loading procedures and validation rules will be documented as implementation progresses.
+The loading procedures and validation rules are documented in `documentation/load/data-load.md` and `documentation/load/transactional-load-contract.md`.
 
 ### Best-performing-month summary
 
@@ -102,9 +113,9 @@ ORDER BY metric_name;
 
 The summary is committed together with the source tables, so a successful source load cannot exist without its corresponding analytical summary.
 
-**Status:** ⚪ Not Yet Started
+**Status:** ✅ Implemented
 
-**Documentation:** To be documented during implementation.
+**Documentation:** `documentation/load/data-load.md` and `documentation/load/transactional-load-contract.md`
 
 ---
 

@@ -49,8 +49,11 @@ class LoadTests(unittest.TestCase):
             self.assertEqual(summary["best_month_by_visitors"]["report_month"], "01")
             self.assertEqual(summary["best_month_by_visitors"]["metric_value"], 100.0)
             self.assertEqual(summary["best_month_by_occupancy"]["metric_value"], 75.0)
-            with sqlite3.connect(root / "target.sqlite") as conn:
+            conn = sqlite3.connect(root / "target.sqlite")
+            try:
                 rows = conn.execute("SELECT metric_name, report_month, metric_value FROM performance_summary ORDER BY metric_name").fetchall()
+            finally:
+                conn.close()
             self.assertEqual(rows, [("best_month_by_occupancy", "01", 75.0), ("best_month_by_visitors", "01", 100.0)])
 
     def test_best_month_tie_breaks_by_earliest_year_month(self):

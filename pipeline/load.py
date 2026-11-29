@@ -102,6 +102,15 @@ def validate_inputs(input_dir: Path, handover: dict[str, Any]) -> tuple[dict[str
             raise FileNotFoundError(f"missing transformed input: {path}")
         cols, rows = read_csv(path)
         headers[table], data[table] = cols, rows
+        manifest_file = handover.get("files", {}).get(table, {})
+        expected_hash = manifest_file.get("sha256") if isinstance(manifest_file, dict) else None
+        if expected_hash:
+            actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+            if actual_hash != expected_hash:
+                raise ValueError(f"sha256 mismatch for {table}: handover={expected_hash}, actual={actual_hash}")
+        expected_path = manifest_file.get("path") if isinstance(manifest_file, dict) else None
+        if expected_path and Path(expected_path).name != path.name:
+            raise ValueError(f"handover file name mismatch for {table}: expected {expected_path}, received {path}")
         expected_count = int(expected.get(table, -1))
         if expected_count != len(rows):
             raise ValueError(f"record count mismatch for {table}: expected {expected_count}, received {len(rows)}")

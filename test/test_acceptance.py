@@ -57,7 +57,7 @@ class AcceptanceTests(unittest.TestCase):
             result = run(root / "missing.sqlite", root / "raw", root / "out", root / "logs", "TRN_INVALID", "EXT_FIXTURE_001", self.handover(root))
             self.assertEqual(result["acceptance_decision"], "MANUAL REVIEW")
             self.assertEqual(result["quarantine_count"], 1)
-            self.assertIn("C-06", (root / "out" / "transformation_quarantine.csv").read_text(encoding="utf-8"))
+            self.assertIn("C-07", (root / "out" / "transformation_quarantine.csv").read_text(encoding="utf-8"))
 
     def test_parent_run_id_mismatch_is_blocked(self):
         with tempfile.TemporaryDirectory() as directory:

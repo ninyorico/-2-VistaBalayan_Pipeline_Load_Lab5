@@ -68,9 +68,17 @@ The pipeline performs **daily batch processing**, with weekly or monthly aggrega
 
 ### Incremental Extraction
 
-The VistaBalayan pipeline uses incremental extraction to retrieve newly added or updated tourism records from the PostgreSQL source database. The extraction uses the applicable reporting date or timestamp field to identify records within the defined extraction window. This approach minimizes unnecessary retrieval of previously processed records and allows the pipeline to focus on new or updated tourism data during each scheduled batch run.
+The implemented extractor supports an explicit incremental window through `--window-column`, `--window-start`, and `--window-end`. The Supabase/PostgREST adapter sends the corresponding inclusive `gte` and exclusive `lt` predicates for the configured source date or timestamp field. The selected window is recorded in each table result and in the extraction run log. When `--watermark-file` is supplied, the extractor reads the last successful watermark when `--window-start` is omitted and persists the successful `--window-end` for the next run. The state file is JSON, must be stored in controlled pipeline storage, and is updated only after a PASS result.
 
-An incremental extraction rule will use the approved date or timestamp field as the extraction reference. The extracted records will then undergo extraction-level validation before being handed over to the Transformation Stage.
+Example:
+
+```powershell
+py main.py extract-csv --window-column updated_at --window-end 2026-02-01T00:00:00Z --watermark-file pipeline/state/extraction_watermarks.json
+```
+
+For the live Supabase source, add `--strict-uuid` to reject malformed primary-key identifiers. Synthetic fixture IDs are intentionally non-UUID and use the default non-strict mode.
+
+PostgREST window predicates are emitted as `column=gte.<start>` and `column=lt.<end>`.
 
 
 ## 1.4 Extraction Scope
@@ -93,7 +101,7 @@ The following limitations and assumptions apply:
 1. Tourism records must be available in PostgreSQL before extraction begins.
 2. Python must be able to establish a valid connection to PostgreSQL.
 3. Required source tables and columns must exist.
-4. The current documentation does not define an incremental extraction watermark.
+4. The extractor supports a persistent JSON watermark state file for incremental extraction.
 5. The current documentation does not specify a historical cutoff date.
 6. Unexpected database schema changes may cause extraction validation to fail.
 7. Database connectivity problems may interrupt an extraction run.
@@ -273,11 +281,11 @@ Logs must not be deleted before the 30-day retention period has elapsed or while
 |---|---|
 | Log Retention Period | At least 30 days after each extraction run. |
 | Justification | Allows recent extraction runs to be reviewed for troubleshooting, auditing, recovery, and verification of extraction results. |
-| Storage Location | Project-controlled storage designated for ETL pipeline logs. The exact storage location will be finalized based on the project's implemented configuration. |
+| Storage Location | `documentation/logs/` for extraction JSON logs and `documentation/transformation/stage1-handover.md` for the current handover. |
 | Access Permissions | Access limited to authorized project team members responsible for pipeline maintenance, system administration, and troubleshooting. Public users will not have access to internal extraction logs. |
 | Archiving Requirements | Logs required for ongoing investigations, unresolved extraction errors, or audits may be retained beyond the standard retention period when necessary. Archived logs must remain protected from unauthorized access or modification. |
 | Deletion Rules | Logs must not be deleted before the end of the defined retention period or while they are still required for troubleshooting, auditing, recovery, or investigation of extraction failures. |
-| Responsible Process | The designated ETL or project administrator will be responsible for monitoring log retention, managing necessary archives, and overseeing authorized deletion. |
+| Responsible Process | The Pipeline Maintainer monitors retention, preserves logs needed for investigations, and performs authorized deletion only after the retention period and any investigation hold have ended. |
 
 Operational extraction logs will follow the defined minimum retention period of 30 days. Audit records required for longer-term review may be retained beyond this period when necessary. Actual storage, access, archiving, and deletion procedures will follow the project's implemented configuration. These measures are intended to maintain the availability and traceability of extraction records and support the reliability of the data extraction process.
 

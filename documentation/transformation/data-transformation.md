@@ -78,8 +78,8 @@ The command is implemented by `pipeline/transform.py` and uses Python's standard
 - Batch unit: one Stage 1 handover run containing the four related datasets.
 - Batch identifier: generated as `BATCH_<run timestamp>` from the transformation run ID.
 - Schedule: no scheduler is included in this repository; an external Windows Task Scheduler, CI job, or operator-run schedule may invoke the command.
-- Restart behavior: rerun the same input handover with a new or explicitly supplied `run_id`; outputs are rewritten in the configured output directory.
-- Idempotency: the transformation is deterministic for the same input and rules version, and it rewrites the output files rather than appending to them. The run ID and output directory must be controlled by the operator to avoid mixing separate runs.
+- Restart behavior: rerun the same input handover with a new or explicitly supplied `run_id`; before writing, the implementation removes only its known generated CSV, SQLite quarantine table, and handover files, preserving unrelated files in the output directory.
+- Idempotency: the transformation is deterministic for the same input and rules version. Generated outputs are replaced as a controlled set rather than appended, and each manifest records the run ID, parent run ID, batch ID, reporting window, hashes, rules version, and acceptance owner.
 
 ### 1.4 Transformation Scope
 
@@ -99,7 +99,9 @@ The stage performs profiling, column normalization, whitespace cleanup, date sta
 - Source IDs and relationship columns remain available for lineage and joins.
 - The input schema can contain additional source columns; they are retained unless renamed by the output contract.
 - Numeric detection uses an explicit allowlist. Text fields such as `guest_name`, `guest_group_name`, `room_code`, and `room_type` are never treated as numeric merely because their names contain `guest` or `room`.
-- No target database, warehouse, dimensional model, or surrogate-key load is created in this stage.
+- Business outputs include enriched report files, monthly reconciliation outputs, and a queryable `transformation_quarantine.sqlite` table.
+- The transformation outputs stable surrogate keys for business-ready dimensional/fact extracts where configured; source primary keys remain the lineage keys used by Stage 3.
+- The transformation uses explicit reference mappings for observed establishment types, report statuses, residence categories, and known room-type aliases. Unknown values are retained in normalized form for review rather than silently mapped to an invented category.
 
 
 ## 2. Data Profiling and Issue Identification
@@ -186,7 +188,7 @@ Every cleaning action must be traceable. Records that are corrected, deduplicate
 
 The cleaning log should capture the rule ID, dataset name, affected record identifier, detected issue, action taken, processing timestamp, and outcome. Summary counts should distinguish records retained, corrected, quarantined, and removed as confirmed duplicates. These records support the logging and error-handling requirements described in Sections 7 and 8.
 
-The exact logging fields and quarantine mechanism must be confirmed against the actual pipeline implementation. If a feature has not yet been implemented, it should be identified as a planned requirement rather than reported as an existing capability.
+The implementation records the rule ID, dataset, source record identifier, issue, action, timestamp, and outcome in the transformation log or quarantine record. The quarantine CSV and SQLite table are written beside the transformed outputs.
 
 ### 3.6 Relationship to Data Profiling
 
@@ -300,7 +302,7 @@ Surrogate keys may be generated for dimension records when required by the selec
 
 ### 5.5 Business Transformation Output
 
-The transformed datasets are intended to support daily monitoring, monthly tourism reports, visitor-origin analysis, and accommodation occupancy analysis. Each transformation must be traceable through its rule ID, input data, output columns, and logged exclusions or failures. The resulting datasets are passed to the next pipeline stage for loading or storage according to the project's configured target database.
+The transformed datasets are intended to support daily monitoring, monthly tourism reports, visitor-origin analysis, and accommodation occupancy analysis. The implementation writes the four contract CSVs plus `visitor_reports_enriched.csv`, `accommodation_reports_enriched.csv`, `monthly_visitors.csv`, `monthly_occupancy.csv`, `dim_establishments.csv`, `fact_visitor_reports.csv`, and `fact_accommodation_reports.csv`. It also writes both `transformation_quarantine.csv` and the queryable `transformation_quarantine.sqlite`. Each transformation is traceable through its rule ID, input data, output columns, applied-rule counts, file hashes, and logged exclusions or failures. The resulting approved datasets are passed to the next pipeline stage for loading or storage according to the project's configured target database.
 
 
 ## 6. Transformed Data Contract and Naming Convention
@@ -442,7 +444,7 @@ Transformation logs should be retained for at least 30 days after each transform
 
 ### 8.4 Implementation Considerations
 
-The fields in this section define the required transformation logging specification. Before describing them as implemented, the team should verify whether the current transformation code actually records each field. Metadata that is not yet generated, including extraction linkage, rule-level modification counts, validation summaries, code versions, and batch recovery information, should be identified as planned until implemented.
+The fields in this section are implemented by the transformation run log and handover manifest: extraction linkage, rule-level counts, validation summaries, rules version, output hashes, acceptance decision, and batch recovery metadata.
 
 ## 9. Log Retention, Rejected Data, and Access
 
@@ -453,13 +455,13 @@ The VistaBalayan transformation stage will maintain transformation logs and reje
 | Requirement | Specification |
 |---|---|
 | Transformation Log Retention Period | Transformation logs are proposed to be retained for at least 30 days after each transformation run. This period allows the project team to review recent processing activities, investigate errors, and recover failed or incomplete batches. |
-| Transformation Log Storage Location | Transformation logs should be stored in a designated project-controlled logging directory, such as `pipeline/logs/`, or in a centralized logging system if implemented. |
-| Quarantine Storage Location | Rejected records should be stored separately from valid transformed output in a designated quarantine directory, such as `pipeline/quarantine/`, or in a dedicated quarantine table if database-based storage is implemented. |
+| Transformation Log Storage Location | `documentation/transformation/logs/` stores one JSON log per transformation run. |
+| Quarantine Storage Location | `transformation_quarantine.csv` and the queryable `transformation_quarantine.sqlite` are written beside the transformed outputs in the configured output directory. |
 | Quarantine Retention Period | Rejected records should be retained for at least 30 days after the related transformation run to allow investigation, correction, and possible reprocessing. |
 | Access Permissions | Authorized project team members may read logs and quarantine records for monitoring and troubleshooting. Only designated personnel should be permitted to create, update, or delete these records according to their assigned responsibilities. |
 | Archiving Requirements | Logs and rejected records that must be retained beyond the operational retention period should be archived in approved project-controlled storage, where applicable. Archived records should remain traceable to their original run and batch. |
 | Deletion Rules | Logs and rejected records must not be deleted before the defined retention period or while they are needed for troubleshooting, auditing, or recovery. Deletion should occur only after the retention requirements have been met and the records are no longer required. |
-| Responsible Process | The designated project team member responsible for pipeline maintenance should review retention requirements and authorize or perform deletion according to the documented procedure. |
+| Responsible Process | The Pipeline Maintainer reviews retention requirements and authorizes or performs deletion according to the documented procedure. |
 | Sensitive Data Handling | Logs and quarantine records should contain only the information necessary for monitoring and investigation. Unnecessary personal, confidential, or sensitive source data should not be copied into log messages. |
 
 ### 9.2 Separation of Extraction and Transformation Records
