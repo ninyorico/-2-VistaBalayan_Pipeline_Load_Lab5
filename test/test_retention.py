@@ -21,6 +21,11 @@ class RetentionTests(unittest.TestCase):
             self.assertTrue(target.exists())
             self.assertEqual(len(find_expired(root, 30)), 1)
 
+    def test_apply_requires_authorized_operator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(PermissionError):
+                apply_retention(Path(directory), 30, apply=True, operator="unknown")
+
     def test_retention_apply_deletes_expired_artifact(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -29,7 +34,7 @@ class RetentionTests(unittest.TestCase):
             target.write_text("{}", encoding="utf-8")
             old = time.time() - 31 * 86400
             os.utime(target, (old, old))
-            result = apply_retention(root, 30, apply=True)
+            result = apply_retention(root, 30, apply=True, operator="lab-admin")
             self.assertFalse(result["dry_run"])
             self.assertFalse(target.exists())
             self.assertEqual(result["deleted"], [str(target)])

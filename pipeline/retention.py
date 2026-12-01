@@ -1,12 +1,15 @@
 """Controlled local retention checks for pipeline logs and quarantine artifacts."""
 from __future__ import annotations
 
+import json
+import os
 import time
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 
+DEFAULT_POLICY_PATH = Path("documentation/load/retention-policy.json")
 RETENTION_DIRECTORIES = (
     Path("documentation/logs"),
     Path("documentation/transformation/logs"),
@@ -20,6 +23,29 @@ class RetentionCandidate:
     path: str
     age_days: float
     action: str = "DELETE_AFTER_RETENTION"
+
+
+def load_policy(path: Path = DEFAULT_POLICY_PATH) -> dict[str, object]:
+    """Load the versioned retention and operator-access policy."""
+    with path.open(encoding="utf-8") as handle:
+        policy = json.load(handle)
+    for key in ("log_retention_days", "audit_retention_days", "authorized_operators"):
+        if key not in policy:
+            raise ValueError(f"retention policy missing {key}")
+    if int(policy["log_retention_days"]) < 1 or int(policy["audit_retention_days"]) < 1:
+        raise ValueError("retention policy days must be greater than zero")
+    if not isinstance(policy["authorized_operators"], list) or not policy["authorized_operators"]:
+        raise ValueError("retention policy must define authorized_operators")
+    return policy
+
+
+def authorize_operator(operator: str | None, policy: dict[str, object]) -> str:
+    """Require an explicitly named operator present in the policy allowlist."""
+    actual = operator or os.getenv("VISTABALAYAN_RETENTION_OPERATOR")
+    allowed = {str(item) for item in policy["authorized_operators"]}
+    if not actual or actual not in allowed:
+        raise PermissionError("operator is not authorized by the retention policy")
+    return actual
 
 
 def find_expired(root: Path, retention_days: int, now: float | None = None) -> list[RetentionCandidate]:
@@ -41,8 +67,13 @@ def find_expired(root: Path, retention_days: int, now: float | None = None) -> l
     return sorted(candidates, key=lambda item: item.path)
 
 
-def apply_retention(root: Path, retention_days: int, apply: bool = False, archive_dir: Path | None = None) -> dict[str, object]:
-    candidates = find_expired(root, retention_days)
+def apply_retention(root: Path, retention_days: int | None = None, apply: bool = False, archive_dir: Path | None = None, policy_path: Path = DEFAULT_POLICY_PATH, operator: str | None = None) -> dict[str, object]:
+    policy = load_policy(policy_path)
+    days = int(retention_days or policy["log_retention_days"])
+    authorized_operator = authorize_operator(operator, policy) if apply else None
+    if apply and bool(policy.get("archive_before_delete", True)) and archive_dir is None:
+        archive_dir = root / "documentation" / "archive" / "retention"
+    candidates = find_expired(root, days)
     deleted: list[str] = []
     if apply:
         for candidate in candidates:
@@ -57,7 +88,9 @@ def apply_retention(root: Path, retention_days: int, apply: bool = False, archiv
                 deleted.append(candidate.path)
     return {
         "status": "SUCCESS",
-        "retention_days": retention_days,
+        "retention_days": days,
+        "policy_path": str(policy_path),
+        "authorized_operator": authorized_operator,
         "dry_run": not apply,
         "archive_dir": str(archive_dir) if archive_dir else None,
         "candidates": [candidate.__dict__ for candidate in candidates],

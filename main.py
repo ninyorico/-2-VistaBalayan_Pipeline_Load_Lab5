@@ -87,7 +87,7 @@ def command_load(args: argparse.Namespace) -> dict:
 
 
 def command_retention(args: argparse.Namespace) -> dict:
-    return apply_retention(args.root, args.days, args.apply, args.archive_dir)
+    return apply_retention(args.root, args.days, args.apply, args.archive_dir, args.policy, args.operator)
 
 
 def command_validate_source_schema(args: argparse.Namespace) -> dict:
@@ -181,6 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
     retention_parser.add_argument("--days", type=int, default=30)
     retention_parser.add_argument("--apply", action="store_true", help="Delete expired artifacts; default is a dry run")
     retention_parser.add_argument("--archive-dir", type=Path, help="Archive each expired artifact before deletion")
+    retention_parser.add_argument("--policy", default=Path("documentation/load/retention-policy.json"), type=Path)
+    retention_parser.add_argument("--operator", help="Authorized operator name required with --apply")
     retention_parser.set_defaults(func=command_retention)
 
     schema_parser = subparsers.add_parser("validate-source-schema", help="Validate extracted CSVs against the PostgreSQL schema snapshot")

@@ -23,3 +23,9 @@ The target schema includes `rejected_records` for load-level rejects. Critical v
 ## Recovery
 
 A failed batch is retried only after its input or target problem is corrected. The same transformed primary keys are used for upsert, and a successful batch ID is blocked from duplicate execution. The loader never re-extracts or re-transforms source data during recovery.
+
+## Retention and access control
+
+Retention is implemented and policy-controlled. `documentation/load/retention-policy.json` defines 30-day operational log retention, one-year audit retention, investigation-hold protection, archive-before-delete, protected directories, and the authorized operators `lab-admin` and `etl-operator`.
+
+`main.py retention` performs a dry run by default. Applying deletion requires `--operator` and rejects names not in the policy allowlist. Expired artifacts are archived under `documentation/archive/retention` by default before deletion. The behavior is covered by unit tests for dry run, authorization failure, archive-before-delete, and deletion.

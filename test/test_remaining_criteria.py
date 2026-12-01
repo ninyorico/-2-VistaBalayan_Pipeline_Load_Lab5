@@ -40,7 +40,7 @@ class RemainingCriteriaTests(unittest.TestCase):
             target.write_text("{}", encoding="utf-8")
             old = time.time() - 31 * 86400
             os.utime(target, (old, old))
-            result = apply_retention(root, 30, apply=True, archive_dir=archive)
+            result = apply_retention(root, 30, apply=True, archive_dir=archive, operator="lab-admin")
             self.assertEqual(result["status"], "SUCCESS")
             self.assertFalse(target.exists())
             self.assertTrue((archive / "documentation" / "logs" / "old.json").exists())

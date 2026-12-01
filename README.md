@@ -141,3 +141,21 @@ The loader is intentionally SQLite-based for lab/CI reproducibility. A PostgreSQ
 
 
 
+
+## Retention and authorized operations
+
+Retention is controlled by `documentation/load/retention-policy.json`. The policy defines log retention, audit retention, investigation holds, archive-before-delete behavior, protected directories, and authorized operators.
+
+Preview expired artifacts without changing files:
+
+```powershell
+py main.py retention --root . --policy documentation/load/retention-policy.json --days 30
+```
+
+Apply deletion only as an authorized operator. The command archives each artifact before deletion and writes the result to the console; use `lab-admin` or `etl-operator` from the policy allowlist:
+
+```powershell
+py main.py retention --root . --policy documentation/load/retention-policy.json --operator lab-admin --apply
+```
+
+The default is a dry run. Deletion is refused for an operator not listed in the policy. Do not delete artifacts while an investigation hold is active.
